@@ -12,6 +12,7 @@ interface IncidentContextValue {
   resetDemo: () => Promise<void>;
   loading: boolean;
   demoBusy: boolean;
+  backendError: string | null;
   announcement: string;
   announce: (msg: string) => void;
 }
@@ -25,6 +26,7 @@ export const IncidentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
   const [loading, setLoading] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
+  const [backendError, setBackendError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
 
   const announce = useCallback((msg: string) => {
@@ -40,6 +42,7 @@ export const IncidentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const refreshIncidents = useCallback(
     async (selectId?: string) => {
       setLoading(true);
+      setBackendError(null);
       try {
         const list = await api.listIncidents(true);
         setIncidents(list);
@@ -50,8 +53,11 @@ export const IncidentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         } else if (list.length === 0) {
           setActiveIncidentId("");
         }
-      } catch {
-        // handled gracefully in views
+      } catch (err: any) {
+        const target = import.meta.env.VITE_API_BASE_URL || window.location.origin;
+        setBackendError(
+          `Cannot connect to ARES AI backend (${target}): ${err?.message || "Network/CORS error"}. If using Render free tier, wait 30-50s for cold-start or verify VITE_API_BASE_URL & CORS_ORIGINS.`
+        );
       } finally {
         setLoading(false);
       }
@@ -66,11 +72,16 @@ export const IncidentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const launchDemo = useCallback(async () => {
     setDemoBusy(true);
+    setBackendError(null);
     try {
       const res = await api.launchDemo();
       await refreshIncidents(res.incident_id);
       announce("Live flood disaster demonstration launched with synthetic demo data.");
       return res.incident_id;
+    } catch (err: any) {
+      const target = import.meta.env.VITE_API_BASE_URL || window.location.origin;
+      setBackendError(`Demo launch failed (${target}): ${err?.message || "Backend unreachable"}`);
+      return null;
     } finally {
       setDemoBusy(false);
     }
@@ -101,6 +112,7 @@ export const IncidentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         resetDemo,
         loading,
         demoBusy,
+        backendError,
         announcement,
         announce,
       }}

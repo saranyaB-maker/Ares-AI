@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { AresLogo } from "../components/AresLogo";
 import { MissionCommanderWidget } from "../components/MissionCommanderWidget";
-import { StatusBadge } from "../components/UI";
+import { AlertBanner, StatusBadge } from "../components/UI";
 import { useIncidentContext } from "../hooks/useIncidentContext";
 
 const NAV_ITEMS = [
@@ -47,9 +47,11 @@ export const CommandLayout: React.FC = () => {
     activeIncidentId,
     activeIncident,
     setActiveIncidentId,
+    refreshIncidents,
     launchDemo,
     resetDemo,
     demoBusy,
+    backendError,
   } = useIncidentContext();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
@@ -190,6 +192,20 @@ export const CommandLayout: React.FC = () => {
         </header>
 
         <main id="main-content" className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6">
+          {backendError && (
+            <AlertBanner tone="critical" title="Backend Connection Error">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>{backendError}</span>
+                <button
+                  type="button"
+                  onClick={() => refreshIncidents()}
+                  className="rounded-lg bg-red-500/25 border border-red-400/50 px-3 py-1 text-xs font-semibold text-red-100 hover:bg-red-500/40"
+                >
+                  Retry Connection
+                </button>
+              </div>
+            </AlertBanner>
+          )}
           <Outlet />
         </main>
 
