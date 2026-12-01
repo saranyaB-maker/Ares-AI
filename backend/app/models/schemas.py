@@ -6,10 +6,10 @@ from pydantic import BaseModel, Field
 # ---------- Incident ----------
 class IncidentCreateRequest(BaseModel):
     location_name: str = Field(..., min_length=1, max_length=300)
-    disaster_type: str = Field(..., min_length=1, max_length=64)
+    disaster_type: str = Field(..., pattern="^(flood|earthquake|cyclone|landslide|fire|infrastructure_collapse|other)$")
     latitude: Optional[float] = Field(None, ge=-90.0, le=90.0)
     longitude: Optional[float] = Field(None, ge=-180.0, le=180.0)
-    title: Optional[str] = None
+    title: Optional[str] = Field(None, max_length=200)
 
 
 class IncidentOut(BaseModel):
@@ -151,9 +151,9 @@ class GeorefEvaluateRequest(BaseModel):
 
 # ---------- Damage Assessment ----------
 class DamageReviewRequest(BaseModel):
-    severity: str
+    severity: str = Field(..., pattern="^(No visible damage|Minor visible damage|Severe visible damage|Possible structural collapse|Uncertain)$")
     human_verified: bool = True
-    human_reviewer_notes: Optional[str] = None
+    human_reviewer_notes: Optional[str] = Field(None, max_length=1000)
 
 
 class DamageAssessmentOut(BaseModel):
@@ -199,7 +199,7 @@ class SimulatorRequest(BaseModel):
     rescue_teams: int = Field(default=4, ge=0, le=100)
     ambulances: int = Field(default=3, ge=0, le=100)
     supply_units: int = Field(default=5, ge=0, le=200)
-    strategy: str = Field(default="priority_first")  # priority_first, rescue_gap_first, accessibility_constrained
+    strategy: str = Field(default="priority_first", pattern="^(priority_first|rescue_gap_first|accessibility_constrained)$")
     start_lat: Optional[float] = None
     start_lon: Optional[float] = None
 
@@ -228,10 +228,10 @@ class ResourceAssignRequest(BaseModel):
 
 
 class AssignmentActionRequest(BaseModel):
-    status: str  # approved, reassigned, cancelled
+    status: str = Field(..., pattern="^(recommended|approved|reassigned|cancelled)$")
     zone_id: Optional[str] = None
-    zone_name: Optional[str] = None
-    approved_by: Optional[str] = "Command Operator"
+    zone_name: Optional[str] = Field(None, max_length=160)
+    approved_by: Optional[str] = Field("Command Operator", max_length=80)
 
 
 # ---------- Commander Chat ----------

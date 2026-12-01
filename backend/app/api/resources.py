@@ -4,7 +4,7 @@ from app.database.session import get_db
 from app.geospatial.routing_service import compute_rescue_route
 from app.models.orm import Incident, Resource, ResourceAssignment, RiskAssessment
 from app.models.schemas import AssignmentActionRequest, ResourceAssignRequest, ResourceCreateRequest
-from app.services.security import sanitize_text
+from app.services.security import require_operator_auth, sanitize_text
 
 router = APIRouter(prefix="/api/resources", tags=["Resource Deployment"])
 
@@ -32,7 +32,11 @@ def list_resources(incident_id: str = Query(...), db: Session = Depends(get_db))
 
 
 @router.post("")
-def create_resource(payload: ResourceCreateRequest, db: Session = Depends(get_db)):
+def create_resource(
+    payload: ResourceCreateRequest,
+    _auth: dict = Depends(require_operator_auth),
+    db: Session = Depends(get_db),
+):
     inc = db.query(Incident).filter(Incident.id == payload.incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
@@ -123,7 +127,12 @@ def list_assignments(incident_id: str = Query(...), db: Session = Depends(get_db
 
 
 @router.patch("/assignments/{assignment_id}")
-def update_assignment_status(assignment_id: str, payload: AssignmentActionRequest, db: Session = Depends(get_db)):
+def update_assignment_status(
+    assignment_id: str,
+    payload: AssignmentActionRequest,
+    _auth: dict = Depends(require_operator_auth),
+    db: Session = Depends(get_db),
+):
     a = db.query(ResourceAssignment).filter(ResourceAssignment.id == assignment_id).first()
     if not a:
         raise HTTPException(status_code=404, detail="Assignment not found")

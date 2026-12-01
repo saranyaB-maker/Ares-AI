@@ -7,7 +7,7 @@ from app.config.settings import settings
 from app.database.session import get_db
 from app.models.orm import Incident, MissionReport
 from app.reports.generator import generate_mission_reports
-from app.services.security import safe_resolve_path
+from app.services.security import require_operator_auth, safe_resolve_path
 
 router = APIRouter(prefix="/api/reports", tags=["Reports & Exports"])
 
@@ -17,7 +17,11 @@ class GenerateReportRequest(BaseModel):
 
 
 @router.post("/generate")
-def generate_report(payload: GenerateReportRequest, db: Session = Depends(get_db)):
+def generate_report(
+    payload: GenerateReportRequest,
+    _auth: dict = Depends(require_operator_auth),
+    db: Session = Depends(get_db),
+):
     inc = db.query(Incident).filter(Incident.id == payload.incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")

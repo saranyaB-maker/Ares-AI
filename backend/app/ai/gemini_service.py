@@ -19,13 +19,10 @@ class GeminiService:
                 "connected": False,
                 "status_message": "Not configured (GEMINI_API_KEY missing)",
             }
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{settings.GEMINI_MODEL}?key={settings.GEMINI_API_KEY}"
-        )
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}"
         try:
             async with httpx.AsyncClient(timeout=8.0) as client:
-                r = await client.get(url)
+                r = await client.get(url, headers={"x-goog-api-key": settings.GEMINI_API_KEY})
                 if r.status_code == 200:
                     return {
                         "configured": True,
@@ -53,10 +50,7 @@ class GeminiService:
         if not self.is_configured():
             return {"ok": False, "text": None, "error": "GEMINI_API_KEY not configured"}
 
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
-        )
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent"
         payload: Dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": temperature, "maxOutputTokens": 900},
@@ -66,7 +60,11 @@ class GeminiService:
 
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
-                resp = await client.post(url, json=payload)
+                resp = await client.post(
+                    url,
+                    headers={"x-goog-api-key": settings.GEMINI_API_KEY},
+                    json=payload,
+                )
                 if resp.status_code != 200:
                     return {"ok": False, "text": None, "error": f"HTTP {resp.status_code}: {resp.text[:200]}"}
                 data = resp.json()

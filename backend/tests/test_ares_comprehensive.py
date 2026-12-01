@@ -198,9 +198,11 @@ def test_security_upload_validation_and_path_traversal(client: TestClient):
     )
     assert spoof.status_code == 400
 
-    # Reject path traversal on media endpoint
+    # Reject path traversal on media endpoint (both unsupported ext -> 403 and allowed ext traversal -> 404)
     trav = client.get("/api/media", params={"path": "../../etc/passwd"})
-    assert trav.status_code == 404
+    assert trav.status_code in (403, 404)
+    trav_png = client.get("/api/media", params={"path": "../../secret.png"})
+    assert trav_png.status_code == 404
 
     client.delete(f"/api/incidents/{inc_id}")
 
@@ -454,4 +456,59 @@ def test_real_yolov8n_onnx_inference_on_sample_image(tmp_path: Path):
     assert "person" in classes
     assert "bus" in classes
     assert ann_out.exists() and ann_out.stat().st_size > 0
+
+
+def test_security_hardening_headers_auth_and_sanitization(client: TestClient):
+    from app.config.settings import settings
+    from app.services.security import hash_password, sanitize_filename, sanitize_text, verify_password
+
+    # 1. Verify OWASP security headers on API responses
+    r_health = client.get("/api/health")
+    assert r_health.headers.get("X-Content-Type-Options") == "nosniff"
+    assert r_health.headers.get("X-Frame-Options") == "DENY"
+    assert r_health.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+    assert r_health.headers.get("Cache-Control") == "no-store"
+
+    # 2. Verify XSS / control character sanitization & safe filenames
+    assert sanitize_text("<script>alert(1)</script>Chennai\x00") == "alert(1)Chennai"
+    assert sanitize_filename("../../evil<name>.png") == "evil_name_.png"
+
+    # 3. Verify scrypt password hashing + HMAC-SHA256 bearer auth enforcement when REQUIRE_AUTH=true
+    pw_hash = hash_password("ares-secret-2026")
+    assert verify_password("ares-secret-2026", pw_hash) is True
+    assert verify_password("wrong-password", pw_hash) is False
+
+    tok_res = client.post("/api/auth/token", json={"username": settings.OPERATOR_USERNAME, "password": "ares-secret-2026"})
+    assert tok_res.status_code == 200
+    token = tok_res.json()["access_token"]
+
+    orig_require_auth = settings.REQUIRE_AUTH
+    try:
+        settings.REQUIRE_AUTH = True
+        unauth = client.post("/api/incidents", json={"location_name": "Chennai", "disaster_type": "flood"})
+        assert unauth.status_code == 401
+        bad_tok = client.get("/api/auth/me", headers={"Authorization": "Bearer invalid.token.sig"})
+        assert bad_tok.status_code == 401
+        ok_me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert ok_me.status_code == 200
+        assert ok_me.json()["operator"] == settings.OPERATOR_USERNAME
+    finally:
+        settings.REQUIRE_AUTH = orig_require_auth
+
+    # 4. Verify invalid incident_id format & satellite upload MIME spoofing rejection
+    bad_sat = client.post(
+        "/api/satellite/compare-upload",
+        data={"incident_id": "../bad_id"},
+        files=[
+            ("before_file", ("a.png", b"NOT_PNG", "image/png")),
+            ("after_file", ("b.png", b"NOT_PNG", "image/png")),
+        ],
+    )
+    assert bad_sat.status_code == 400
+
+    # 5. Verify strict disaster_type schema validation & null-byte media path rejection
+    bad_type = client.post("/api/incidents", json={"location_name": "Chennai", "disaster_type": "invalid_type"})
+    assert bad_type.status_code == 422
+    null_media = client.get("/api/media", params={"path": "uploads/test\x00.png"})
+    assert null_media.status_code == 400
 

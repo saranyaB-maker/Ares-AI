@@ -31,7 +31,7 @@ def _transcode_to_h264(raw_mp4: Path, final_mp4: Path) -> bool:
             "+faststart",
             str(final_mp4),
         ]
-        res = subprocess.run(cmd, capture_output=True, timeout=180)
+        res = subprocess.run(cmd, capture_output=True, timeout=180, shell=False)
         return res.returncode == 0 and final_mp4.exists() and final_mp4.stat().st_size > 0
     except Exception:
         return False

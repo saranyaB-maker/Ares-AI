@@ -7,6 +7,7 @@ from app.api import (
     agents,
     analysis,
     analytics,
+    auth,
     commander,
     demo,
     evidence,
@@ -21,7 +22,7 @@ from app.api import (
 )
 from app.config.settings import BASE_DIR, settings
 from app.database.session import Base, engine
-from app.services.security import RateLimitMiddleware, safe_resolve_path
+from app.services.security import RateLimitMiddleware, SecurityHeadersMiddleware, safe_resolve_path
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,11 +42,12 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_origin_regex=r"https://.*\.vercel\.app",
-    allow_credentials=True,
+    allow_origin_regex=r"^https://ares-ai[a-z0-9-]*\.vercel\.app$",
+    allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type", "Authorization", "X-Requested-With", "X-API-Key"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RateLimitMiddleware, max_requests=400, window_seconds=60)
 
 
@@ -58,6 +60,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 
+app.include_router(auth.router)
 app.include_router(incidents.router)
 app.include_router(evidence.router)
 app.include_router(satellite.router)
@@ -83,15 +86,24 @@ def health_check():
     }
 
 
+ALLOWED_MEDIA_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".avi", ".pdf", ".csv", ".geojson"}
+
+
 @app.get("/api/media")
 def serve_media_file(path: str):
     """
     Safely serve processed or uploaded media files (annotated images, videos, satellite heatmaps)
     strictly constrained within uploads/ or processed/ directories.
     """
+    if not path or "\x00" in path:
+        return JSONResponse(status_code=400, content={"detail": "Invalid media path"})
+
     candidate = Path(path)
     if not candidate.is_absolute():
         candidate = BASE_DIR / candidate
+
+    if candidate.suffix.lower() not in ALLOWED_MEDIA_EXTS:
+        return JSONResponse(status_code=403, content={"detail": "Unsupported media file type"})
 
     for allowed_root in (settings.upload_path, settings.processed_path):
         try:

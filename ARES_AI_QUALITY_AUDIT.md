@@ -33,11 +33,12 @@
 ## 2. Security Optimisation
 
 ### Implemented Improvements
-- **API Key Isolation:** `GEMINI_API_KEY`, `GOOGLE_MAPS_API_KEY`, `OPENWEATHER_API_KEY`, and `GOOGLE_APPLICATION_CREDENTIALS` reside strictly in `backend/.env` (never bundled into frontend JavaScript; frontend only reads optional browser-restricted `VITE_GOOGLE_MAPS_API_KEY` if configured).
-- **Upload Validation & Magic-Byte Inspection:** `validate_file_extension` (`backend/app/services/evidence_service.py`) + `validate_file_magic_bytes` (`backend/app/services/security.py`) verify file headers (JPEG, PNG, WEBP, MP4/MOV `ftyp`, AVI `RIFF`, CSV, GeoJSON) to reject spoofed payloads, alongside `MAX_UPLOAD_SIZE_MB` enforcement (`413`).
-- **Path Traversal Protection:** `safe_resolve_path` enforces `Path.is_relative_to` inside `uploads/` and `processed/` on `/api/media` and `/api/reports/{id}/download`.
-- **Input Sanitization & Rate Limiting:** `sanitize_text` strips control characters; `RateLimitMiddleware` limits API calls per client IP (`429` on burst).
-- **CORS & Error Redaction:** Configurable `CORS_ORIGINS` and non-leaking 500 JSON responses.
+- **API Key Isolation:** `GEMINI_API_KEY`, `GOOGLE_MAPS_API_KEY`, `OPENWEATHER_API_KEY`, and `GOOGLE_APPLICATION_CREDENTIALS` reside strictly in `backend/.env` (never bundled into frontend JavaScript). Gemini requests transmit the API key via the `x-goog-api-key` HTTP header rather than URL query strings.
+- **Upload Validation & Magic-Byte Inspection:** Both `POST /api/evidence/upload` (`backend/app/api/evidence.py`) and `POST /api/satellite/compare-upload` (`backend/app/api/satellite.py`) enforce `validate_file_extension`, `validate_file_magic_bytes`, `sanitize_filename`, `validate_safe_id`, and `MAX_UPLOAD_SIZE_MB` limits (`413`).
+- **Path Traversal Protection:** `safe_resolve_path` enforces `Path.is_relative_to` inside `uploads/` and `processed/` across `/api/evidence/upload`, `/api/satellite/compare-upload`, `/api/media`, and `/api/reports/{id}/download`, with null-byte and media-extension allowlist enforcement.
+- **Authentication & Cryptography:** `backend/app/services/security.py` and `backend/app/api/auth.py` provide `hashlib.scrypt` salted password hashing, HMAC-SHA256 bearer tokens (`POST /api/auth/token`, `GET /api/auth/me`), ephemeral `secrets.token_urlsafe(32)` default `SECRET_KEY`, and `require_operator_auth` enforcement on mutating routes when `REQUIRE_AUTH=true`.
+- **HTTP Security Headers & Hardened CORS:** `SecurityHeadersMiddleware` (`backend/app/main.py`) and `frontend/vercel.json` attach `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store` on `/api`, and `Strict-Transport-Security`. CORS disables credentials (`allow_credentials=False`), restricts headers explicitly, and scopes Vercel origins via regex.
+- **Input Sanitization & Rate Limiting:** `sanitize_text` strips control characters and HTML tags; Pydantic regex/pattern validation constrains enum inputs; `RateLimitMiddleware` limits API calls per client IP (`429`).
 
 ### Relevant Source Files
 - `backend/app/services/security.py`, `backend/app/api/evidence.py`, `backend/app/api/reports.py`, `backend/app/main.py`

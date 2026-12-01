@@ -17,19 +17,25 @@ from app.models.orm import (
 )
 from app.models.schemas import IncidentCreateRequest, IncidentOut
 from app.services.ledger_service import add_ledger_entry
+from app.services.security import require_operator_auth, sanitize_text
 
 router = APIRouter(prefix="/api/incidents", tags=["Incidents"])
 
 
 @router.post("", response_model=IncidentOut)
-async def create_incident(payload: IncidentCreateRequest, db: Session = Depends(get_db)):
+async def create_incident(
+    payload: IncidentCreateRequest,
+    _auth: dict = Depends(require_operator_auth),
+    db: Session = Depends(get_db),
+):
     """
     One-Minute Disaster Activation:
     Only location_name and disaster_type are mandatory.
     Automatically resolves coordinates, weather, nearby facilities, and initializes timeline.
     """
     now = datetime.now(timezone.utc)
-    geo = await geocode_location(payload.location_name, payload.latitude, payload.longitude)
+    clean_location = sanitize_text(payload.location_name, 300)
+    geo = await geocode_location(clean_location, payload.latitude, payload.longitude)
     lat = geo.get("latitude")
     lon = geo.get("longitude")
     weather = await fetch_weather_context(lat, lon)
@@ -55,11 +61,11 @@ async def create_incident(payload: IncidentCreateRequest, db: Session = Depends(
         },
     ]
 
-    title = payload.title or f"{payload.disaster_type.replace('_', ' ').title()} — {payload.location_name}"
+    title = sanitize_text(payload.title, 200) if payload.title else f"{payload.disaster_type.replace('_', ' ').title()} — {clean_location}"
     inc = Incident(
         title=title,
         disaster_type=payload.disaster_type.lower().strip(),
-        location_name=geo.get("formatted_address") or payload.location_name,
+        location_name=geo.get("formatted_address") or clean_location,
         latitude=lat,
         longitude=lon,
         geocoding_source=geo.get("source", "Unavailable"),
@@ -179,7 +185,11 @@ def get_incident_summary(incident_id: str, db: Session = Depends(get_db)):
 
 
 @router.delete("/{incident_id}")
-def delete_incident(incident_id: str, db: Session = Depends(get_db)):
+def delete_incident(
+    incident_id: str,
+    _auth: dict = Depends(require_operator_auth),
+    db: Session = Depends(get_db),
+):
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")

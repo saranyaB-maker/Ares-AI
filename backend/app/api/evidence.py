@@ -15,7 +15,14 @@ from app.services.evidence_service import (
     validate_file_extension,
 )
 from app.services.ledger_service import add_ledger_entry
-from app.services.security import sanitize_text, validate_file_magic_bytes
+from app.services.security import (
+    require_operator_auth,
+    safe_resolve_path,
+    sanitize_filename,
+    sanitize_text,
+    validate_file_magic_bytes,
+    validate_safe_id,
+)
 from app.video.processor import process_uav_video
 
 router = APIRouter(prefix="/api/evidence", tags=["Evidence"])
@@ -126,19 +133,21 @@ async def upload_evidence(
     source: str = Form("UAV Upload"),
     auto_process_video: bool = Form(True),
     files: List[UploadFile] = File(...),
+    _auth: dict = Depends(require_operator_auth),
     db: Session = Depends(get_db),
 ):
+    validate_safe_id(incident_id, "incident_id")
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
 
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    dest_dir = settings.upload_path / incident_id
+    dest_dir = safe_resolve_path(settings.upload_path, settings.upload_path / incident_id)
     dest_dir.mkdir(parents=True, exist_ok=True)
     saved_records: List[EvidenceFile] = []
 
     for upload in files:
-        orig_name = sanitize_text(Path(upload.filename or "upload.bin").name, 160)
+        orig_name = sanitize_filename(upload.filename or "upload.bin")
         try:
             ext, ftype = validate_file_extension(orig_name)
         except ValueError as ve:
@@ -156,8 +165,8 @@ async def upload_evidence(
                 detail=f"File {orig_name} failed content/MIME signature verification for {ext}.",
             )
 
-        safe_name = f"{uuid.uuid4().hex[:10]}_{orig_name.replace(' ', '_')}"
-        save_path = dest_dir / safe_name
+        safe_name = f"{uuid.uuid4().hex[:10]}_{orig_name}"
+        save_path = safe_resolve_path(dest_dir, dest_dir / safe_name)
         with open(save_path, "wb") as f:
             f.write(raw_bytes)
 

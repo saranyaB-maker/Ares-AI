@@ -1,6 +1,8 @@
 import os
+import secrets
 from pathlib import Path
 from typing import List
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,6 +23,10 @@ class Settings(BaseSettings):
     PORT: int = 8000
 
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    SECRET_KEY: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
+    REQUIRE_AUTH: bool = False
+    OPERATOR_USERNAME: str = "commander"
+    OPERATOR_PASSWORD_HASH: str = ""
 
     DATABASE_URL: str = f"sqlite:///{(BASE_DIR / 'ares_ai.db').as_posix()}"
 

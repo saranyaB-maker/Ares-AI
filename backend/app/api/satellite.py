@@ -9,7 +9,15 @@ from app.database.session import get_db
 from app.models.orm import Incident, SatelliteAnalysis
 from app.models.schemas import SatelliteAnalysisOut, SatelliteRunRequest
 from app.satellite.analyzer import run_satellite_comparison
+from app.services.evidence_service import validate_file_extension
 from app.services.ledger_service import add_ledger_entry
+from app.services.security import (
+    require_operator_auth,
+    safe_resolve_path,
+    sanitize_filename,
+    validate_file_magic_bytes,
+    validate_safe_id,
+)
 
 router = APIRouter(prefix="/api/satellite", tags=["Satellite & Temporal Change"])
 
@@ -66,19 +74,38 @@ async def compare_uploaded_imagery(
     dataset: str = Form("Uploaded Optical / Satellite Pair"),
     before_file: UploadFile = File(...),
     after_file: UploadFile = File(...),
+    _auth: dict = Depends(require_operator_auth),
     db: Session = Depends(get_db),
 ):
+    validate_safe_id(incident_id, "incident_id")
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
 
-    sat_dir = settings.upload_path / incident_id / "satellite"
+    sat_dir = safe_resolve_path(settings.upload_path, settings.upload_path / incident_id / "satellite")
     sat_dir.mkdir(parents=True, exist_ok=True)
-    pre_path = sat_dir / f"pre_{uuid.uuid4().hex[:8]}_{Path(before_file.filename or 'before.png').name}"
-    post_path = sat_dir / f"post_{uuid.uuid4().hex[:8]}_{Path(after_file.filename or 'after.png').name}"
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
-    pre_path.write_bytes(await before_file.read())
-    post_path.write_bytes(await after_file.read())
+    def _validated_save(prefix: str, up: UploadFile, data: bytes) -> Path:
+        clean_name = sanitize_filename(up.filename or f"{prefix}.png")
+        try:
+            ext, ftype = validate_file_extension(clean_name)
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+        if ftype != "image":
+            raise HTTPException(status_code=400, detail="Satellite comparison only accepts image files.")
+        if len(data) > max_bytes:
+            raise HTTPException(status_code=413, detail=f"File exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit.")
+        if not validate_file_magic_bytes(data, ext):
+            raise HTTPException(status_code=400, detail=f"File {clean_name} failed MIME magic-byte verification.")
+        dest = safe_resolve_path(sat_dir, sat_dir / f"{prefix}_{uuid.uuid4().hex[:8]}_{clean_name}")
+        dest.write_bytes(data)
+        return dest
+
+    pre_bytes = await before_file.read()
+    post_bytes = await after_file.read()
+    pre_path = _validated_save("pre", before_file, pre_bytes)
+    post_path = _validated_save("post", after_file, post_bytes)
 
     res = run_satellite_comparison(
         incident_id=inc.id,

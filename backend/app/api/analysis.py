@@ -6,6 +6,7 @@ from app.agents.orchestrator import run_multi_agent_pipeline
 from app.database.session import get_db
 from app.models.orm import AgentExecution, DamageAssessment, Incident, UAVDetection
 from app.models.schemas import DamageAssessmentOut, DamageReviewRequest, DetectionOut
+from app.services.security import require_operator_auth, validate_safe_id
 
 router = APIRouter(tags=["Analysis & Detections"])
 
@@ -15,7 +16,12 @@ class StartAnalysisRequest(BaseModel):
 
 
 @router.post("/api/analysis/start")
-async def start_analysis(payload: StartAnalysisRequest, db: Session = Depends(get_db)):
+async def start_analysis(
+    payload: StartAnalysisRequest,
+    _auth: dict = Depends(require_operator_auth),
+    db: Session = Depends(get_db),
+):
+    validate_safe_id(payload.incident_id, "incident_id")
     inc = db.query(Incident).filter(Incident.id == payload.incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
@@ -71,7 +77,13 @@ def list_damage_assessments(incident_id: str, db: Session = Depends(get_db)):
 
 
 @router.patch("/api/damage/{damage_id}/review", response_model=DamageAssessmentOut)
-def human_review_damage(damage_id: str, payload: DamageReviewRequest, db: Session = Depends(get_db)):
+def human_review_damage(
+    damage_id: str,
+    payload: DamageReviewRequest,
+    _auth: dict = Depends(require_operator_auth),
+    db: Session = Depends(get_db),
+):
+    validate_safe_id(damage_id, "damage_id")
     row = db.query(DamageAssessment).filter(DamageAssessment.id == damage_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Damage observation not found")

@@ -7,6 +7,7 @@ from app.config.settings import settings
 from app.database.session import get_db
 from app.models.orm import SystemIntegration
 from app.satellite.earth_engine import earth_engine_adapter
+from app.services.security import require_operator_auth
 from app.vision.detector import get_yolo_model
 
 router = APIRouter(prefix="/api/integrations", tags=["System Integrations"])
@@ -91,7 +92,10 @@ def get_integrations_status(db: Session = Depends(get_db)):
 
 
 @router.post("/test")
-async def test_all_integrations(db: Session = Depends(get_db)):
+async def test_all_integrations(
+    _auth: dict = Depends(require_operator_auth),
+    db: Session = Depends(get_db),
+):
     """Actively test each external integration without ever faking a connected status."""
     gem_res = await gemini_service.test_connection()
     gmap_res = await _check_google_maps()
